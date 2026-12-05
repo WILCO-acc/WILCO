@@ -1,13 +1,12 @@
 {
-  "name": "WILCO Abnormal Ops Log",
-  "short_name": "WILCO",
-  "description": "Abnormal-ops checklist and UTC event log. Works offline; data stays on this device.",
+  "name": "Finance Tracker",
+  "short_name": "Finance",
+  "description": "Monthly SGD money diary with shared bills and UOB UNI$ caps. Data stays on this device.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#08101F",
-  "theme_color": "#08101F",
+  "background_color": "#e7e4df",
+  "theme_color": "#c8371e",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
