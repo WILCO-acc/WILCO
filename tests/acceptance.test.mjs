@@ -137,6 +137,13 @@ test('R', 'Reconciliation: breakdown sums to Out, In - Out = balance', eq => {
   eq('sum', t.breakdown.reduce((s, b) => s + b.cents, 0), t.outCents); eq('balance', t.inCents - t.outCents, t.balanceCents);
 });
 
+test('N', "Lady's 'more to next block' hint", eq => {
+  const cat = rs => cardCaps(rs).ladys.categories[0];
+  eq('S$12 -> S$3 more', cat([row({ card: LS, amount: 12 })]).toNextBlockCents, 300);
+  eq('S$15 exact -> S$5 more', cat([row({ card: LS, amount: 15 })]).toNextBlockCents, 500);
+  eq('cap reached -> hidden', cat([row({ card: LS, amount: 800 })]).toNextBlockCents, 0);
+});
+
 const passed = results.filter(r => r.ok).length;
 console.log(`\n${passed} / ${results.length} passed`);
 process.exitCode = passed === results.length ? 0 : 1;

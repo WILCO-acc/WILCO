@@ -30,7 +30,9 @@ export function ladysCaps(monthRows) {
       category: cat, spendCents: spend,
       countedCents: bonusBlocks * B,
       partBlockCents: part,                                  // earned no bonus (yet)
-      toNextBlockCents: part > 0 ? B - part : 0,             // GUESS: 0 when exactly on a block edge
+      // Spend needed to fill the next S$5 block. A full S$5 when exactly on a block edge;
+      // 0 (hidden) once the category cap is reached, since more spend earns no bonus. (User's choice, 6 Dec 2026.)
+      toNextBlockCents: bonusUni >= U.LADYS_CATEGORY_CAP ? 0 : B - part,
       baseUni, bonusUni, totalUni: baseUni + bonusUni,
       cap: U.LADYS_CATEGORY_CAP, roomUni: room, roomCents: roomCents(room),
       capReached: bonusUni >= U.LADYS_CATEGORY_CAP,
