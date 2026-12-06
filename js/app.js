@@ -95,17 +95,54 @@ function sharedSummary(s) {
     + (s.unsplitCount ? ` · ${s.unsplitCount} without a share yet` : '');
 }
 
+// Breakdown pie (user asked for a pie instead of bars, and the name "Breakdown").
+// Each category keeps its own colour whatever its size, so colours never jump around between months.
+function catColor(category) {
+  const i = CONFIG.categories.expense.indexOf(category);
+  return i >= 0 ? `var(--c${i + 1})` : 'var(--muted)';
+}
+
+function pieSvg(parts, total) {
+  const R = 96, C = 100;
+  if (parts.length === 1) {
+    return `<circle cx="${C}" cy="${C}" r="${R}" fill="${catColor(parts[0].category)}" data-cat="${esc(parts[0].category)}"><title>${esc(parts[0].category)}: ${money(parts[0].cents)} (100%)</title></circle>`;
+  }
+  let a0 = -Math.PI / 2; // start at 12 o'clock, go clockwise
+  return parts.map((b) => {
+    const a1 = a0 + (b.cents / total) * Math.PI * 2;
+    const x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0);
+    const x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    a0 = a1;
+    return `<path d="M${C},${C} L${x0.toFixed(2)},${y0.toFixed(2)} A${R},${R} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z" fill="${catColor(b.category)}" data-cat="${esc(b.category)}"><title>${esc(b.category)}: ${money(b.cents)} (${b.percent}%)</title></path>`;
+  }).join('');
+}
+
 function renderBreakdown(monthRows) {
   const el = $('#breakdown');
   const t = monthTotals(monthRows);
   el.hidden = loadState !== 'ready' || !t.breakdown.length;
   if (el.hidden) return;
-  el.innerHTML = '<h2>Where it went</h2>' + t.breakdown.map((b) => `
-    <div class="cat">
-      <div class="cat-top"><span>${esc(b.category)}</span><span>${money(b.cents)} <small>${b.percent}%</small></span></div>
-      <div class="bar"><i style="width:${b.percent}%"></i></div>
-    </div>`).join('');
+  const parts = t.breakdown.filter((b) => b.cents > 0);
+  el.innerHTML = `<h2>Breakdown</h2>
+    <div class="pie-wrap">
+      ${parts.length ? `<svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Spending by category, ${esc(monthLabel(month))}">${pieSvg(parts, t.outCents)}</svg>` : ''}
+      <ul class="legend">${t.breakdown.map((b) => `
+        <li data-cat="${esc(b.category)}"><i style="background:${catColor(b.category)}"></i>
+          <span class="lg-name">${esc(b.category)}</span>
+          <span class="lg-amt">${money(b.cents)}</span><span class="lg-pct">${b.percent}%</span></li>`).join('')}
+      </ul>
+    </div>`;
 }
+
+// Tap or hover a slice or a legend row: highlight that category in both.
+function highlightCat(cat) {
+  for (const n of document.querySelectorAll('#breakdown [data-cat]')) {
+    n.classList.toggle('dim', cat !== null && n.dataset.cat !== cat);
+  }
+}
+$('#breakdown').addEventListener('pointerover', (e) => { const n = e.target.closest('[data-cat]'); highlightCat(n ? n.dataset.cat : null); });
+$('#breakdown').addEventListener('pointerleave', () => highlightCat(null));
 
 
 // ---------- Card caps — in UNI$ (spec Sections 8 to 10) ----------
@@ -277,7 +314,7 @@ function syncForm() {
   const live = $('#share-live');
   if (isExp && form.shared.checked) {
     const a = toCents(form.amount.value), s = toCents(form.ownShare.value);
-    let txt = 'Only your share counts toward the monthly balance, Out and “Where it went”. The card still earns UNI$ / miles on the full amount.';
+    let txt = 'Only your share counts toward the monthly balance, Out and Breakdown. The card still earns UNI$ / miles on the full amount.';
     if (typeof a === 'number' && typeof s === 'number' && s <= a) txt += ` ${money(a - s)} owed back to you.`;
     live.textContent = txt;
   }
