@@ -28,7 +28,7 @@
 [hidden]{display:none!important}
 html{touch-action:pan-x pan-y}
 body{margin:0;touch-action:pan-x pan-y;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
-main{max-width:672px;margin:0 auto;padding:16px 16px 120px}
+main{max-width:672px;margin:0 auto;padding:16px 16px calc(170px + env(safe-area-inset-bottom))}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 h2{font-size:20px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
@@ -54,16 +54,9 @@ section.panel{background:var(--panel);border-radius:14px;padding:20px;margin-bot
 .bar i{display:block;height:100%;background:var(--ink);border-radius:4px}
 .bar.full i{background:var(--neg)}
 .warn{color:var(--neg);font-size:13px;font-weight:700;margin:4px 0 0}
-.pie-wrap{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:20px;align-items:center}
-.pie{width:100%;aspect-ratio:1;display:block}
+.pie{width:100%;max-width:220px;aspect-ratio:1;display:block;margin:0 auto}
 .pie path,.pie circle{stroke:var(--panel);stroke-width:2;stroke-linejoin:round;transition:opacity .15s}
-.legend{list-style:none;margin:0;padding:0}
-.legend li{display:grid;grid-template-columns:12px 1fr auto 3.2em;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--rule);transition:opacity .15s}
-.legend li:last-child{border-bottom:0}
-.legend i{width:12px;height:12px;border-radius:3px}
-.lg-amt{white-space:nowrap;text-align:right}.lg-pct{color:var(--muted);text-align:right;font-size:14px}
 .dim{opacity:.3}
-@media(max-width:480px){.pie-wrap{grid-template-columns:1fr}.pie{max-width:200px;margin:0 auto}}
 .card-block{border-top:1px solid var(--rule);padding-top:14px;margin-top:14px}
 .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .card-head h3{display:flex;align-items:center;gap:6px}
@@ -96,7 +89,61 @@ section.panel{background:var(--panel);border-radius:14px;padding:20px;margin-bot
 .confirm{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 0 10px}
 .confirm button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--rule);background:var(--panel)}
 .danger{background:var(--neg)!important;color:#fff;border-color:var(--neg)!important}
-#add-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:max(20px,env(safe-area-inset-bottom));min-height:52px;padding:0 26px;border-radius:26px;border:0;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;box-shadow:0 6px 20px rgb(0 0 0/.25)}
+#add-btn{position:fixed;right:max(16px,calc(50% - 320px));bottom:calc(84px + env(safe-area-inset-bottom));min-height:52px;padding:0 20px;border-radius:26px;border:0;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;box-shadow:0 6px 20px rgb(0 0 0/.25);z-index:3}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:1fr 1fr 1fr;align-items:end;background:var(--panel);border-top:1px solid var(--rule);padding:6px max(8px,calc(50% - 336px)) max(8px,env(safe-area-inset-bottom))}
+.tabbar button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:56px;justify-content:center;font-size:12px;color:var(--muted);border-radius:12px}
+.tabbar svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tabbar [aria-selected=true]{color:var(--accent);font-weight:700}
+.tabbar .main-tab svg{width:52px;height:52px;padding:12px;margin-top:-26px;border-radius:50%;background:var(--ink);color:var(--panel);box-shadow:0 4px 14px rgb(0 0 0/.25);border:4px solid var(--panel)}
+.tabbar .main-tab[aria-selected=true] svg{background:var(--accent);color:#fff}
+.m-hero{text-align:center;padding:8px 0 4px}
+.m-hero .num{font-size:clamp(44px,13vw,60px);font-weight:700;line-height:1;margin:6px 0;color:var(--accent)}
+.m-hero .num small{font-size:20px;font-weight:500}
+.m-hero p{margin:0}
+.m-split{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.m-split div{border:1px solid var(--rule);border-radius:10px;padding:8px;text-align:center;display:flex;flex-direction:column}
+.m-split span{font-size:12px;color:var(--muted)}.m-split strong{font-size:17px}
+.m-card{border-top:1px solid var(--rule);padding-top:14px;margin-top:14px}
+.m-card:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.m-card>header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.m-card>header small{color:var(--muted);font-size:13px}
+.gauges{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gauge{border:1px solid var(--rule);border-radius:12px;padding:12px 8px;text-align:center}
+.gauge svg{width:92px;height:92px;display:block;margin:0 auto}
+.gauge .trk{fill:none;stroke:var(--track);stroke-width:10}
+.gauge .val{fill:none;stroke:var(--pos);stroke-width:10;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}
+.gauge.near .val{stroke:var(--c4)}.gauge.full .val{stroke:var(--neg)}
+.gauge text{fill:var(--ink);font:700 17px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle}
+.gauge .g-name{font-weight:500;margin:6px 0 0}
+.gauge .g-left{font-size:22px;font-weight:700;margin:2px 0 0;line-height:1.1}
+.gauge .g-left small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.gauge.full .g-left{color:var(--neg)}
+.gauge .g-uni{font-size:12px;color:var(--muted);margin:4px 0 0}
+.m-card details{margin-top:8px;font-size:13px;color:var(--muted)}
+.m-card summary{cursor:pointer;min-height:32px;display:flex;align-items:center;color:var(--ink);font-size:14px}
+.how summary::after,.m-card summary::after{content:"›";margin-left:auto;padding-left:8px;color:var(--muted);transition:transform .15s}
+.how details[open] summary::after,.m-card details[open] summary::after{transform:rotate(90deg)}
+.m-card details p{margin:4px 0}
+.m-prvi{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--rule);border-radius:12px;padding:12px}
+.m-prvi strong{font-size:22px;display:block}.m-prvi small{color:var(--muted);font-size:12px}
+.uni-strip{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin-top:10px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.uni-strip strong{font-size:20px}.uni-strip small{color:var(--muted);font-size:13px;width:100%}
+.how details{border-top:1px solid var(--rule);padding:10px 0}
+.how details:first-of-type{border-top:0}
+.how summary{font-weight:500;cursor:pointer;min-height:32px;display:flex;align-items:center}
+.how p{font-size:14px;margin:8px 0 0;color:var(--ink)}
+.how a{color:var(--accent)}
+.cat-list{list-style:none;margin:16px 0 0;padding:0}
+.cat-item{border-bottom:1px solid var(--rule)}
+.cat-item:last-child{border-bottom:0}
+.cat-btn{width:100%;display:grid;grid-template-columns:12px 1fr auto 3.2em 16px;gap:10px;align-items:center;padding:12px 0;border:0;background:none;text-align:left;min-height:48px}
+.cat-btn i{width:12px;height:12px;border-radius:3px}
+.cat-btn .chev{transition:transform .15s;color:var(--muted)}
+.cat-btn[aria-expanded=true] .chev{transform:rotate(90deg)}
+.cat-tx{list-style:none;margin:0 0 10px 22px;padding:0;font-size:14px}
+.cat-tx li{display:grid;grid-template-columns:1fr auto;gap:8px;padding:6px 0;border-top:1px dashed var(--rule)}
+.cat-tx .when{color:var(--muted);font-size:13px;display:block}
+.pie-solo{max-width:220px;margin:0 auto}
 #sheet{position:fixed;inset:0;background:rgb(0 0 0/.45);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 #sheet[hidden]{display:none}
 #entry-form{background:var(--panel);width:100%;max-width:672px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 18px 28px}
@@ -131,13 +178,33 @@ input,select{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border
     <button type="button" id="next" aria-label="Next month">›</button>
   </nav>
 
-  <section class="panel" id="balance" aria-live="polite"><p class="muted">Loading your entries…</p></section>
-  <section class="panel" id="breakdown" hidden></section>
-  <section class="panel" id="caps" hidden></section>
-  <section class="panel" id="entries"></section>
+  <div class="tab-page" id="page-tx" role="tabpanel" aria-labelledby="tab-tx">
+    <section class="panel" id="balance" aria-live="polite"><p class="muted">Loading your entries…</p></section>
+    <section class="panel" id="entries"></section>
+  </div>
+  <div class="tab-page" id="page-miles" role="tabpanel" aria-labelledby="tab-miles" hidden>
+    <section class="panel" id="caps"></section>
+    <section class="panel" id="cards" hidden></section>
+    <section class="panel" id="how"></section>
+  </div>
+  <div class="tab-page" id="page-breakdown" role="tabpanel" aria-labelledby="tab-breakdown" hidden>
+    <section class="panel" id="breakdown"></section>
+  </div>
 </main>
 
-<button type="button" id="add-btn">+ Add entry</button>
+<button type="button" id="add-btn" aria-label="Add entry">+ Add</button>
+
+<nav class="tabbar" role="tablist" aria-label="Sections">
+  <button type="button" role="tab" id="tab-miles" data-tab="miles" aria-selected="false" aria-controls="page-miles">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19h19M10.5 13.5 3 10l1.5-1 5 1.5L14 6c.8-.8 2.2-.9 3-.2s.6 2.1-.2 2.9L12.5 13l1.5 5-1 1.5-3.5-7.5"/></svg>
+    <span>Miles</span></button>
+  <button type="button" role="tab" id="tab-tx" data-tab="tx" class="main-tab" aria-selected="true" aria-controls="page-tx">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2zM8.5 9h7M8.5 13h5"/></svg>
+    <span>Transactions</span></button>
+  <button type="button" role="tab" id="tab-breakdown" data-tab="breakdown" aria-selected="false" aria-controls="page-breakdown">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z M14.5 2.8V9.5h6.7a7 7 0 0 0-6.7-6.7z"/></svg>
+    <span>Breakdown</span></button>
+</nav>
 
 <div id="sheet" hidden>
   <form id="entry-form" novalidate aria-labelledby="form-title">

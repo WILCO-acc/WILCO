@@ -1,10 +1,10 @@
-// The screen: month switcher, balance, entries list and the add / edit form.
+// The screen: month switcher, three bottom tabs (Miles, Transactions, Breakdown) and the add / edit form.
 // It never writes storage itself; it asks store.js (the "teller") to do it.
 
 import { CONFIG, cardById, channelById } from './config.js';
 import { createStore, localStorageBackend, memoryBackend, validatePayload, ValidationError, toCents } from './store.js';
 import { rowsInMonth, monthTotals, effectiveAmount } from './totals.js';
-import { entryUniNote, cardCaps } from './uni.js';
+import { entryUniNote, cardCaps, prviEstimateUni } from './uni.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +25,8 @@ let sharedOnly = false;
 let confirmingDelete = null; // id of the row showing "Delete this entry?"
 let editing = null;          // null = adding; otherwise the row being edited
 let loadState = 'loading';   // 'loading' | 'ready' | 'error'
+let tab = 'tx';              // which bottom tab is showing: 'miles' | 'tx' | 'breakdown'
+const openCats = new Set();  // Breakdown categories whose transaction list is unfolded
 
 // Pick where to keep data: the browser's storage, or memory if the browser blocks it.
 try {
@@ -62,11 +64,26 @@ async function refresh() {
 function render() {
   $('#month-label').textContent = monthLabel(month);
   const monthRows = rowsInMonth(rows, month);
+  // Like flipping between pages of a binder: every page is drawn, only one is shown.
+  for (const b of document.querySelectorAll('.tabbar [data-tab]')) {
+    b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    $('#page-' + b.dataset.tab).hidden = b.dataset.tab !== tab;
+  }
   renderBalance(monthRows);
   renderBreakdown(monthRows);
   renderCaps(monthRows);
+  renderHow();
   renderEntries(monthRows);
 }
+
+function showTab(name) {
+  if (name === tab) return;
+  tab = name;
+  confirmingDelete = null;
+  render();
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll('.tabbar [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
 
 function renderBalance(monthRows) {
   const el = $('#balance');
@@ -87,7 +104,21 @@ function renderBalance(monthRows) {
       <div class="tile"><span>In</span><strong>${money(t.inCents)}</strong></div>
       <div class="tile"><span>Out</span><strong>${money(t.outCents)}</strong></div>
     </div>
-    ${t.shared ? `<p class="shared-line">${sharedSummary(t.shared)}</p>` : ''}`;
+    ${t.shared ? `<p class="shared-line">${sharedSummary(t.shared)}</p>` : ''}
+    ${uniStrip(monthRows)}`;
+}
+
+// "UNI$ credited" line on the Transactions tab: what Lady's + Preferred earned this month.
+function uniStrip(monthRows) {
+  const c = cardCaps(monthRows);
+  if (c.empty) return '';
+  const L = c.ladys.totalUni, P = c.preferred.totalUni;
+  const parts = [];
+  if (c.ladys.spendCents) parts.push(`Lady’s ${uni(L)}`);
+  if (c.preferred.spendCents) parts.push(`Preferred ${uni(P)}`);
+  if (c.prvi.spendCents) parts.push(`PRVI ${money(c.prvi.spendCents)} spent`);
+  return `<div class="uni-strip"><span>UNI$ credited this month</span><strong>${uni(L + P)} UNI$</strong>
+    <small>${esc(parts.join(' · '))}${c.preferred.unclassified.count ? ' · some Preferred entries need a channel' : ''}</small></div>`;
 }
 
 function sharedSummary(s) {
@@ -120,94 +151,149 @@ function pieSvg(parts, total) {
 
 function renderBreakdown(monthRows) {
   const el = $('#breakdown');
+  if (loadState !== 'ready') { el.innerHTML = '<p class="muted">Loading…</p>'; return; }
   const t = monthTotals(monthRows);
-  el.hidden = loadState !== 'ready' || !t.breakdown.length;
-  if (el.hidden) return;
+  if (!t.breakdown.length) {
+    el.innerHTML = `<h2>Breakdown</h2><p class="muted">No spending logged in ${esc(monthLabel(month))} yet</p>`;
+    return;
+  }
   const parts = t.breakdown.filter((b) => b.cents > 0);
+  const spends = monthRows.filter((r) => r.kind === 'expense');
   el.innerHTML = `<h2>Breakdown</h2>
-    <div class="pie-wrap">
-      ${parts.length ? `<svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Spending by category, ${esc(monthLabel(month))}">${pieSvg(parts, t.outCents)}</svg>` : ''}
-      <ul class="legend">${t.breakdown.map((b) => `
-        <li data-cat="${esc(b.category)}"><i style="background:${catColor(b.category)}"></i>
-          <span class="lg-name">${esc(b.category)}</span>
-          <span class="lg-amt">${money(b.cents)}</span><span class="lg-pct">${b.percent}%</span></li>`).join('')}
-      </ul>
-    </div>`;
+    <p class="label">Spent in ${esc(monthLabel(month))}: <strong>${money(t.outCents)}</strong> (your share of shared bills)</p>
+    ${parts.length ? `<svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Spending by category, ${esc(monthLabel(month))}">${pieSvg(parts, t.outCents)}</svg>` : ''}
+    <ul class="cat-list">${t.breakdown.map((b) => {
+      const open = openCats.has(b.category);
+      const list = spends.filter((r) => r.category === b.category);
+      return `<li class="cat-item" data-cat="${esc(b.category)}">
+        <button type="button" class="cat-btn" data-cat-toggle="${esc(b.category)}" aria-expanded="${open}">
+          <i style="background:${catColor(b.category)}"></i>
+          <span>${esc(b.category)} <small class="muted">· ${list.length}</small></span>
+          <span class="lg-amt">${money(b.cents)}</span><span class="lg-pct muted">${b.percent}%</span>
+          <span class="chev" aria-hidden="true">›</span>
+        </button>
+        ${open ? `<ul class="cat-tx">${list.map((r) => `<li><span>${esc(r.description)}<span class="when">${esc(dayLabel(r.date))}${r.shared ? (r.own_share_cents == null ? ' · shared, no share yet' : ` · shared, paid ${money(r.amount_cents)}`) : ''}</span></span>
+          <strong>${money(effectiveAmount(r))}</strong></li>`).join('')}</ul>` : ''}
+      </li>`;
+    }).join('')}</ul>`;
 }
 
-// Tap or hover a slice or a legend row: highlight that category in both.
+// Tap a category: unfold / fold its list of transactions (like a drawer).
+$('#breakdown').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cat-toggle]');
+  if (b) { const c = b.dataset.catToggle; openCats.has(c) ? openCats.delete(c) : openCats.add(c); render(); return; }
+  // Tap a pie slice: unfold that category too.
+  const slice = e.target.closest('.pie [data-cat]');
+  if (slice) { openCats.add(slice.dataset.cat); render(); }
+});
+
+// Hover a slice or a category row: highlight that category in both.
 function highlightCat(cat) {
   for (const n of document.querySelectorAll('#breakdown [data-cat]')) {
     n.classList.toggle('dim', cat !== null && n.dataset.cat !== cat);
   }
 }
-$('#breakdown').addEventListener('pointerover', (e) => { const n = e.target.closest('[data-cat]'); highlightCat(n ? n.dataset.cat : null); });
+$('#breakdown').addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return; const n = e.target.closest('[data-cat]'); highlightCat(n ? n.dataset.cat : null); });
 $('#breakdown').addEventListener('pointerleave', () => highlightCat(null));
 
 
 // ---------- Card caps — in UNI$ (spec Sections 8 to 10) ----------
 const uni = (n) => n.toLocaleString(CONFIG.locale);
-const infoBtn = (id, label) => `<button type="button" class="info" aria-expanded="false" data-info="${id}" aria-label="${esc(label)}">i</button>`;
-const bar = (pct, reached) => `<div class="bar ${reached ? 'full' : ''}"><i style="width:${pct}%"></i></div>${reached ? '<p class="warn">Bonus cap reached</p>' : ''}`;
 const chLabel = (id) => channelById(id)?.label || id;
 
 const INFO = {
-  caps: 'Caps are on Bonus UNI$, not on dollars spent. UNI$ are earned per full S$5 block: S$6 earns on S$5 only, the extra S$1 earns nothing. Each block earns UNI$1 base + UNI$9 bonus. The two cards round differently: Lady’s Solitaire pools each bonus category’s month total before cutting into blocks; Preferred Platinum cuts each transaction on its own.',
+  caps: 'Caps are on Bonus UNI$, not on dollars spent. UNI$ are earned per full S$5 block: S$6 earns on S$5 only, the extra S$1 earns nothing. Each block earns UNI$1 base + UNI$9 bonus. UOB converts UNI$1 into 2 KrisFlyer miles. The two cards round differently: Lady’s Solitaire pools each bonus category’s month total before cutting into blocks; Preferred Platinum cuts each transaction on its own.',
   ladys: 'UOB Lady’s Solitaire: UNI$10 per S$5 block (UNI$1 base + UNI$9 bonus) in your two picked categories, here Food (Dining) and Shopping (Fashion). Bonus capped at 1,350 Bonus UNI$ per category, 2,700 per month. Bonus is pooled per category per month; base is per entry. Other categories earn base only. Figures from UOB terms effective 1 Aug 2025, checked 26 Nov 2026.',
   preferred: 'UOB Preferred Platinum Visa: UNI$10 per S$5 block (UNI$1 base + UNI$9 bonus) on mobile contactless and selected online spend, each capped at 1,080 Bonus UNI$ per month (2,160 total). Blocks are counted per transaction. Other / physical card taps earn base only. SimplyGo: UOB pools the month’s SimplyGo fares as mobile contactless, so log them as one monthly entry. Figures from UOB terms effective 1 Oct 2025, checked 26 Nov 2026.',
-  prvi: 'UOB PRVI Miles: 1.4 miles per S$1 local, 2.4 overseas, 3 in MYR / IDR / THB / VND, up to 8 on Agoda / Expedia. No minimum spend, no cap on miles. Each purchase earns on its full amount, rounded down to a whole UNI$ (no S$5 blocks); this tracker shows spend only.',
+  prvi: 'UOB PRVI Miles: 1.4 miles per S$1 local, 2.4 overseas, 3 in MYR / IDR / THB / VND, up to 8 on Agoda / Expedia. No minimum spend, no cap on miles. Each purchase earns on its full amount, rounded down to a whole UNI$ (no S$5 blocks). The Miles tab estimates PRVI at the local rate (UNI$0.7 per S$1), so overseas or Agoda / Expedia spend will earn more than shown.',
 };
-const infoPanel = (id) => `<p class="info-panel" id="info-${id}" hidden>${esc(INFO[id])} <a href="https://www.uob.com.sg/personal/cards/index.page" target="_blank" rel="noopener">UOB cards</a></p>`;
 
-function capHeader(c, name, id) {
-  return `<div class="card-head"><h3>${esc(name)} ${infoBtn(id, 'About ' + name)}</h3>
-    <p class="big">${uni(c.bonusUni)} <small>/ ${uni(c.cap)} Bonus UNI$</small></p></div>
-    ${infoPanel(id)}
-    <p class="meta">Spent ${money(c.spendCents)} · ${uni(c.totalUni)} UNI$ earned · ${uni(c.roomUni)} bonus room left</p>
-    ${bar(c.barPercent, c.capReached)}`;
-}
+const miles = (u) => u * CONFIG.UNI.MILES_PER_UNI;
 
-function capLine(l, name, extra = '') {
-  return `<div class="cap-line">
-    <div class="cat-top"><span>${esc(name)}</span><span>${uni(l.bonusUni)} / ${uni(l.cap)}</span></div>
-    ${bar(l.barPercent, l.capReached)}
-    <p class="meta">Spent ${money(l.spendCents)} · ${money(l.countedCents)} in full S$5 blocks · ${uni(l.totalUni)} UNI$ · room ${uni(l.roomUni)} UNI$ (${money(l.roomCents)})${l.partBlockCents ? ` · ${money(l.partBlockCents)} in the part-block earns nothing` : ''}${extra}</p>
+// One ring per bonus cap: how full it is, and how many dollars you can still spend before it's full.
+// Like a fuel gauge in reverse: it fills up as you spend.
+function gauge(name, l, leftCents) {
+  const pct = Math.min(100, l.bonusUni * 100 / l.cap);
+  const R = 38, len = 2 * Math.PI * R;
+  const state = l.capReached ? 'full' : pct >= 80 ? 'near' : '';
+  return `<div class="gauge ${state}">
+    <svg viewBox="0 0 100 100" role="img" aria-label="${esc(name)}: ${Math.round(pct)}% of bonus cap used">
+      <circle class="trk" cx="50" cy="50" r="${R}"/>
+      ${pct > 0 ? `<circle class="val" cx="50" cy="50" r="${R}" stroke-dasharray="${(len * pct / 100).toFixed(1)} ${len.toFixed(1)}"/>` : ''}
+      <text x="50" y="56">${Math.round(pct)}%</text>
+    </svg>
+    <p class="g-name">${esc(name)}</p>
+    <p class="g-left">${l.capReached ? 'Cap reached<small>extra spend earns base only</small>' : `${money(leftCents)}<small>left before the cap</small>`}</p>
+    <p class="g-uni">${uni(l.bonusUni)} / ${uni(l.cap)} bonus UNI$</p>
   </div>`;
 }
 
+const details = (lines) => `<details><summary>Details</summary>${lines.filter(Boolean).map((t) => `<p>${t}</p>`).join('')}</details>`;
+
 function renderCaps(monthRows) {
-  const el = $('#caps');
-  el.hidden = loadState !== 'ready';
-  if (el.hidden) return;
+  const el = $('#caps'), cards = $('#cards');
+  cards.hidden = true;
+  if (loadState !== 'ready') { el.innerHTML = '<p class="muted">Loading…</p>'; return; }
   const c = cardCaps(monthRows);
-  let html = `<h2>Card caps — in UNI$ ${infoBtn('caps', 'How the UNI$ caps work')}</h2>${infoPanel('caps')}`;
   if (c.empty) {
-    el.innerHTML = html + `<p class="muted">No card spending logged in ${esc(monthLabel(month))} yet — pick a card when you add an entry and its cap will fill in here.</p>`;
+    el.innerHTML = `<h2>Miles</h2><p class="muted">No card spending logged in ${esc(monthLabel(month))} yet — pick a card when you add an entry and your miles will show here.</p>`;
     return;
   }
   const L = c.ladys, P = c.preferred;
-  html += `<div class="card-block">${capHeader(L, 'UOB Lady’s Solitaire', 'ladys')}
-    ${L.categories.map((x) => capLine(x, x.category === 'Food' ? 'Food · Dining' : 'Shopping · Fashion',
-      x.toNextBlockCents ? ` · ${money(x.toNextBlockCents)} more tips it into the next block` : '')).join('')}
-    ${L.otherFootnote.spendCents ? `<p class="foot">Other categories: ${money(L.otherFootnote.spendCents)} · ${uni(L.otherFootnote.baseUni)} UNI$ base only</p>` : ''}
-  </div>`;
-  html += `<div class="card-block">${capHeader(P, 'UOB Preferred Platinum Visa', 'preferred')}
-    ${P.channels.map((x) => capLine(x, chLabel(x.channel))).join('')}
-    ${P.otherFootnote.spendCents ? `<p class="foot">Other / physical card tap: ${money(P.otherFootnote.spendCents)} · ${uni(P.otherFootnote.baseUni)} UNI$ base only</p>` : ''}
-    ${P.unclassified.count ? `<p class="foot flag">Unclassified: ${P.unclassified.count} ${P.unclassified.count === 1 ? 'entry' : 'entries'}, ${money(P.unclassified.spendCents)}, ${P.unclassified.blocks} × S$5 blocks. Edit ${P.unclassified.count === 1 ? 'it' : 'them'} and pick a channel to count the UNI$.</p>` : ''}
-  </div>`;
-  html += `<div class="card-block"><div class="card-head"><h3>UOB PRVI Miles ${infoBtn('prvi', 'About PRVI Miles')}</h3>
-    <p class="big">${money(c.prvi.spendCents)} <small>spent</small></p></div>${infoPanel('prvi')}</div>`;
-  el.innerHTML = html;
+  const prviUni = prviEstimateUni(monthRows);
+  const totalUni = L.totalUni + P.totalUni + prviUni;
+
+  el.innerHTML = `<div class="m-hero">
+      <p class="label">Miles earned in ${esc(monthLabel(month))}</p>
+      <p class="num">≈ ${uni(miles(totalUni))} <small>miles</small></p>
+      <p class="muted">${uni(totalUni)} UNI$ · UNI$1 = 2 KrisFlyer miles</p>
+      <div class="m-split">
+        <div><span>Lady’s</span><strong>${uni(miles(L.totalUni))}</strong></div>
+        <div><span>Preferred</span><strong>${uni(miles(P.totalUni))}</strong></div>
+        <div><span>PRVI</span><strong>${prviUni ? '≈ ' : ''}${uni(miles(prviUni))}</strong></div>
+      </div>
+    </div>`;
+
+  // Lady's pools each category, so cents already sitting in a part-block count toward the room left.
+  let html = `<section class="m-card"><header><h3>UOB Lady’s Solitaire</h3><small>${uni(L.bonusUni)} / ${uni(L.cap)} bonus UNI$ this month</small></header>
+    <div class="gauges">${L.categories.map((x) => gauge(x.category === 'Food' ? 'Food · Dining' : 'Shopping · Fashion', x, Math.max(0, x.roomCents - x.partBlockCents))).join('')}</div>
+    ${details([
+      ...L.categories.map((x) => `<b>${esc(x.category)}:</b> spent ${money(x.spendCents)} · ${money(x.countedCents)} in full S$5 blocks · ${uni(x.totalUni)} UNI$${x.toNextBlockCents ? ` · ${money(x.toNextBlockCents)} more tips it into the next block` : ''}`),
+      L.otherFootnote.spendCents ? `Other categories: ${money(L.otherFootnote.spendCents)} · ${uni(L.otherFootnote.baseUni)} UNI$ base only` : '',
+    ])}
+  </section>`;
+  html += `<section class="m-card"><header><h3>UOB Preferred Platinum</h3><small>${uni(P.bonusUni)} / ${uni(P.cap)} bonus UNI$ this month</small></header>
+    ${P.unclassified.count ? `<p class="foot flag">${P.unclassified.count} ${P.unclassified.count === 1 ? 'entry needs' : 'entries need'} a payment channel (${money(P.unclassified.spendCents)}). Edit ${P.unclassified.count === 1 ? 'it' : 'them'} on the Transactions tab to count the UNI$.</p>` : ''}
+    <div class="gauges">${P.channels.map((x) => gauge(chLabel(x.channel), x, x.roomCents)).join('')}</div>
+    ${details([
+      'Each purchase counts in its own full S$5 blocks, so the amount left assumes purchases in multiples of S$5.',
+      ...P.channels.map((x) => `<b>${esc(chLabel(x.channel))}:</b> spent ${money(x.spendCents)} · ${money(x.countedCents)} in full S$5 blocks · ${uni(x.totalUni)} UNI$${x.partBlockCents ? ` · ${money(x.partBlockCents)} in part-blocks earns nothing` : ''}`),
+      P.otherFootnote.spendCents ? `Other / physical card tap: ${money(P.otherFootnote.spendCents)} · ${uni(P.otherFootnote.baseUni)} UNI$ base only` : '',
+    ])}
+  </section>`;
+  html += `<section class="m-card"><header><h3>UOB PRVI Miles</h3><small>no cap</small></header>
+    <div class="m-prvi"><div><strong>${money(c.prvi.spendCents)}</strong><small>spent</small></div>
+    <div style="text-align:right"><strong>≈ ${uni(miles(prviUni))}</strong><small>miles at the local rate</small></div></div>
+  </section>`;
+  cards.innerHTML = html;
+  cards.hidden = false;
 }
 
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-info]');
-  if (!b) return;
-  const p = document.getElementById('info-' + b.dataset.info);
-  p.hidden = !p.hidden;
-  b.setAttribute('aria-expanded', String(!p.hidden));
-});
+// "How it works" on the Miles tab: all the explanations in one place, each folds open.
+const HOW = [
+  ['caps', 'How UNI$ and caps work'],
+  ['ladys', 'UOB Lady’s Solitaire'],
+  ['preferred', 'UOB Preferred Platinum Visa'],
+  ['prvi', 'UOB PRVI Miles'],
+];
+function renderHow() {
+  const el = $('#how');
+  if (el.dataset.drawn) return; // fixed text: draw once so open/closed folds stay put
+  el.dataset.drawn = '1';
+  el.className = 'panel how';
+  el.innerHTML = `<h2>How it works</h2>` + HOW.map(([id, title]) =>
+    `<details><summary>${esc(title)}</summary><p>${esc(INFO[id])} <a href="https://www.uob.com.sg/personal/cards/index.page" target="_blank" rel="noopener">UOB cards</a></p></details>`).join('');
+}
 
 function renderEntries(monthRows) {
   const el = $('#entries');

@@ -102,6 +102,12 @@ export function prviBlock(monthRows) {
   return { card: 'uob-prvi', spendCents: sum(cardRows(monthRows, 'uob-prvi'), r => r.amount_cents) };
 }
 
+// PRVI UNI$ ESTIMATE at the local rate (UNI$0.7 per S$1), rounded down per purchase.
+// Estimate only: overseas / Agoda purchases earn more, and the tracker can't tell which they were.
+export function prviEstimateUni(monthRows) {
+  return sum(cardRows(monthRows, 'uob-prvi'), r => Math.floor(r.amount_cents * U.PRVI_LOCAL_UNI_PER_DOLLAR / 100 + 1e-9));
+}
+
 // Everything the "Card caps — in UNI$" section needs for one month.
 export function cardCaps(monthRows) {
   const hasCardSpend = monthRows.some(r => r.kind === 'expense' &&

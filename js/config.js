@@ -13,6 +13,7 @@ export const CONFIG = Object.freeze({
   kinds: ['expense', 'income'],
 
   categories: {
+    // Housing = groceries and household items; Bills = utilities, mortgage and similar (user, 11 Dec 2026).
     expense: ['Housing', 'Food', 'Shopping', 'Transport', 'Bills', 'Fun', 'Other'],
     income: ['Salary', 'Side income', 'Other income'],
   },
@@ -41,6 +42,11 @@ export const CONFIG = Object.freeze({
     LADYS_CATEGORY_CAP: 1350, LADYS_TOTAL_CAP: 2700, LADYS_BONUS_CATEGORIES: ['Food', 'Shopping'],
     PREFERRED_CHANNEL_CAP: 1080, PREFERRED_TOTAL_CAP: 2160,
     PREFERRED_BONUS_CHANNELS: ['mobile-contactless', 'selected-online'],
+    // Miles view (user asked 11 Dec 2026). UOB converts UNI$1 = 2 KrisFlyer miles.
+    MILES_PER_UNI: 2,
+    // PRVI local rate 1.4 miles per S$1 = UNI$0.7 per S$1, rounded down per purchase. Estimate only:
+    // the tracker doesn't know if a purchase was overseas (2.4 mpd) or on Agoda / Expedia.
+    PRVI_LOCAL_UNI_PER_DOLLAR: 0.7,
   }),
 
   storageKey: 'finance-tracker:v1',

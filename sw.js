@@ -1,7 +1,7 @@
 // Service worker: keeps a copy of the app files so it opens offline.
 // Analogy: a pocket photocopy of the app. Bump VERSION whenever any file changes,
 // so phones swap their old copy for the new one.
-const VERSION = 'ft-v8';
+const VERSION = 'ft-v12';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'js/config.js', 'js/store.js', 'js/totals.js', 'js/uni.js', 'js/app.js',
   'data/seed-entries.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
