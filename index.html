@@ -144,10 +144,33 @@ section.panel{background:var(--panel);border-radius:14px;padding:20px;margin-bot
 .cat-tx li{display:grid;grid-template-columns:1fr auto;gap:8px;padding:6px 0;border-top:1px dashed var(--rule)}
 .cat-tx .when{color:var(--muted);font-size:13px;display:block}
 .pie-solo{max-width:220px;margin:0 auto}
-#sheet{position:fixed;inset:0;background:rgb(0 0 0/.45);display:flex;align-items:flex-end;justify-content:center;z-index:5}
-#sheet[hidden]{display:none}
+#sheet,.sheet{position:fixed;inset:0;background:rgb(0 0 0/.45);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#sheet[hidden],.sheet[hidden]{display:none}
+.sheet-body{background:var(--panel);width:100%;max-width:672px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 18px 28px}
+.sheet-x{width:44px;height:44px;border:0;background:none;font-size:26px}
+.topbar{display:flex;justify-content:flex-end;margin:0 0 -4px}
+.bk-chip{border:1px solid var(--rule);background:var(--panel);border-radius:16px;min-height:32px;padding:0 12px;font-size:13px;color:var(--muted)}
+.bk-chip.off{color:var(--accent);border-color:var(--accent)}
+.bk-chip.bad{color:#fff;background:var(--neg);border-color:var(--neg)}
+.bk-sub{margin:20px 0 4px}
+.bk-small{font-size:14px;margin:0 0 10px}
+.bk-btns{display:flex;flex-direction:column;gap:8px}
+.bk-btns button,.bk-filebtn{min-height:46px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);font-weight:500;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 12px;text-align:center}
+.bk-btns .primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+.bk-state{font-size:15px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--track)}
+.bk-state.bad{background:var(--neg);color:#fff}
+.bk-choice{border:2px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:12px}
+.bk-choice p{margin:0 0 10px}
+#bk-msg{font-size:14px;margin:10px 0 0;min-height:0}
+#bk-msg:empty{display:none}
+#bk-msg.err{color:var(--neg)}
+.bk-steps{font-size:14px;margin:0 0 12px}
+.bk-steps summary{font-weight:500;cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--accent)}
+.bk-steps ol{padding-left:20px;margin:6px 0}
+.bk-steps li{margin-bottom:6px}
+.bk-steps a{color:var(--accent)}
 #entry-form{background:var(--panel);width:100%;max-width:672px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 18px 28px}
-@media(min-width:700px){#sheet{align-items:center}#entry-form{border-radius:18px}}
+@media(min-width:700px){#sheet,.sheet{align-items:center}#entry-form,.sheet-body{border-radius:18px}}
 .form-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .form-head h2{margin:0}
 #close-form{width:44px;height:44px;border:0;background:none;font-size:26px}
@@ -171,6 +194,8 @@ input,select{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border
 <body>
 <main>
   <p id="notice" hidden>This preview can’t save to your browser, so entries disappear when you reload.</p>
+
+  <div class="topbar"><button type="button" id="bk-open" class="bk-chip">Backup</button></div>
 
   <nav class="switcher" aria-label="Month">
     <button type="button" id="prev" aria-label="Previous month">‹</button>
@@ -262,6 +287,23 @@ input,select{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border
     <p class="field-err" data-err="form"></p>
     <button type="submit" id="submit">Add entry</button>
   </form>
+</div>
+
+<div id="bk-sheet" class="sheet" hidden>
+  <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="bk-title">
+    <div class="form-head">
+      <h2 id="bk-title">Backup</h2>
+      <button type="button" class="sheet-x" id="bk-close" aria-label="Close">×</button>
+    </div>
+    <div id="bk-body"></div>
+    <p id="bk-msg" role="status"></p>
+    <h3 class="bk-sub">Backup file</h3>
+    <p class="muted bk-small">A one-off copy you can keep in Files, or load back in.</p>
+    <div class="bk-btns">
+      <button type="button" id="bk-download">Save a backup file</button>
+      <label class="bk-filebtn">Restore from a file<input type="file" id="bk-file" accept=".json,application/json" hidden></label>
+    </div>
+  </div>
 </div>
 
 <script>

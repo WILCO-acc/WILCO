@@ -104,3 +104,18 @@ test('importRows keeps every field and id; rejects bad rows all-or-nothing', asy
   await assert.rejects(s.importRows([{ ...old[0] }]), /id already used/);
   assert.equal((await s.listTransactions()).length, 3);
 });
+
+test('exportLedger / restoreLedger round trip, all-or-nothing', async () => {
+  const a = createStore(memoryBackend());
+  await a.addTransaction(exp({ description: 'Kopi’s' }));
+  await a.addTransaction(exp({ category: 'Housing' }));
+  const saved = await a.exportLedger();
+  const b = createStore(memoryBackend());
+  await b.addTransaction(exp({ description: 'will be replaced' }));
+  assert.equal(await b.restoreLedger(saved), 2);
+  assert.deepEqual(await b.listTransactions(), await a.listTransactions());
+  const id = await b.addTransaction(exp());
+  assert.equal(id, 3); // ids carry on after the restored ones
+  await assert.rejects(b.restoreLedger({ rows: [{ ...saved.rows[0], amount_cents: -1 }] }), /nothing changed/);
+  assert.equal((await b.listTransactions()).length, 3);
+});

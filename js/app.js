@@ -5,6 +5,7 @@ import { CONFIG, cardById, channelById } from './config.js';
 import { createStore, localStorageBackend, memoryBackend, validatePayload, ValidationError, toCents } from './store.js';
 import { rowsInMonth, monthTotals, effectiveAmount } from './totals.js';
 import { entryUniNote, cardCaps, prviEstimateUni } from './uni.js';
+import * as BK from './backup.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,17 +37,8 @@ try {
   $('#notice').hidden = false;
 }
 
-// First open on a device: load the existing entries from the old tracker, once.
-// After that the ledger exists, so this never runs again (even if every entry is deleted).
-async function seedOnce() {
-  if (!store.neverUsed()) return;
-  try {
-    const res = await fetch('data/seed-entries.json', { cache: 'no-store' });
-    if (res.ok) await store.importRows(await res.json());
-  } catch (e) {
-    console.error('Seeding skipped:', e);
-  }
-}
+// Entries are no longer bundled with the public app (privacy, 11 Dec 2026).
+// A new phone starts empty; use Backup → Restore from GitHub to bring entries back.
 
 async function refresh() {
   try {
@@ -91,7 +83,7 @@ function renderBalance(monthRows) {
   if (loadState === 'error') { el.innerHTML = '<p class="err">Couldn’t load your entries. Pull to retry, or reopen the page.</p>'; return; }
   const t = monthTotals(monthRows);
   const sign = t.balanceCents > 0 ? '+' : '';
-  const caption = !rows.length ? 'Nothing logged yet — add your first entry below'
+  const caption = !rows.length ? 'Nothing logged yet. Add an entry, or restore a backup (top right)'
     : !monthRows.length ? `Nothing logged in ${monthLabel(month)} yet`
     : t.state === 'surplus' ? `you brought in ${money(t.balanceCents)} more than you spent`
     : t.state === 'deficit' ? `you spent ${money(-t.balanceCents)} more than you brought in`
@@ -473,6 +465,7 @@ form.addEventListener('submit', async (e) => {
   try {
     if (editing) await store.updateTransaction(editing.id, payload);
     else await store.addTransaction(payload);
+    scheduleBackup();
     month = payload.date.slice(0, 7); // jump to the saved entry's month
     closeForm();
     await refresh();
@@ -510,14 +503,190 @@ $('#entries').addEventListener('click', async (e) => {
   if (t.dataset.del) { confirmingDelete = Number(t.dataset.del); render(); return; }
   if ('delNo' in t.dataset) { confirmingDelete = null; render(); return; }
   if (t.dataset.delYes) {
-    try { await store.deleteTransaction(Number(t.dataset.delYes)); } catch (err) { console.error(err); }
+    try { await store.deleteTransaction(Number(t.dataset.delYes)); scheduleBackup(); } catch (err) { console.error(err); }
     confirmingDelete = null;
     await refresh();
   }
 });
 
+// ---------- backup (GitHub + file) ----------
+// The phone is the wallet, the private GitHub repo is the safe. After every change the app
+// quietly puts a fresh copy in the safe (a few seconds later), and once a day when it opens.
+let bk = {};
+try { bk = BK.loadSettings(); } catch { bk = {}; }
+let bkTimer = null, bkBusy = false, bkAgain = false;
+const bkSheet = $('#bk-sheet');
+
+function bkSave() { try { BK.saveSettings(bk); } catch (e) { console.error(e); } }
+function bkSay(text, isErr = false) { const m = $('#bk-msg'); m.textContent = text; m.className = isErr ? 'err' : ''; }
+function ago(iso) {
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay ? `today ${d.toLocaleTimeString(CONFIG.locale, { hour: 'numeric', minute: '2-digit' })}`
+    : d.toLocaleDateString(CONFIG.locale, { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(CONFIG.locale, { hour: 'numeric', minute: '2-digit' });
+}
+
+function renderBackupChip() {
+  const b = $('#bk-open');
+  b.classList.remove('off', 'bad');
+  if (!store.persistent) { b.hidden = true; return; }
+  if (!BK.isConnected(bk)) { b.textContent = '☁ Turn on backup'; b.classList.add('off'); return; }
+  if (bkBusy) { b.textContent = '☁ Backing up…'; return; }
+  if (bk.needsChoice) { b.textContent = '⚠ Backup needs you'; b.classList.add('bad'); return; }
+  if (bk.lastError) { b.textContent = '⚠ Backup problem'; b.classList.add('bad'); return; }
+  b.textContent = bk.lastBackupAt ? `☁ Backed up ${ago(bk.lastBackupAt)}` : '☁ Backup on';
+}
+
+const SETUP_STEPS = `<details class="bk-steps"><summary>How to set this up (about 3 minutes)</summary><ol>
+  <li><b>Make a private safe.</b> Open <a href="https://github.com/new?name=${BK.DEFAULT_REPO}&visibility=private" target="_blank" rel="noopener">github.com/new</a>. Name it <b>${BK.DEFAULT_REPO}</b>, choose <b>Private</b>, then tap <b>Create repository</b>.</li>
+  <li><b>Make a key for that safe only.</b> Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → new fine-grained token</a>. Name: “Finance Tracker phone”. Expiration: 1 year (custom date).</li>
+  <li>Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>${BK.DEFAULT_REPO}</b>.</li>
+  <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. Leave everything else as it is.</li>
+  <li>Tap <b>Generate token</b>, copy it (starts with <code>github_pat_</code>), and paste it below.</li>
+</ol></details>`;
+
+function renderBackupSheet() {
+  const el = $('#bk-body');
+  if (!store.persistent) { el.innerHTML = '<p class="muted">This preview can’t save, so backup is off here. Use the app on your phone.</p>'; return; }
+  if (!BK.isConnected(bk)) {
+    el.innerHTML = `<p class="bk-small">Keeps a copy of every entry in a <b>private</b> GitHub repository that only you can open, so deleting the app never loses your data.</p>
+      ${SETUP_STEPS}
+      <label class="field"><span>Your GitHub username</span><input id="bk-owner" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(bk.owner || '')}" placeholder="e.g. WILCO-acc"></label>
+      <label class="field"><span>Private repository name</span><input id="bk-repo" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(bk.repo || BK.DEFAULT_REPO)}"></label>
+      <label class="field"><span>Key (token)</span><input id="bk-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></label>
+      <div class="bk-btns"><button type="button" class="primary" id="bk-connect">Connect and back up</button></div>`;
+    return;
+  }
+  const state = bkBusy ? 'Backing up…'
+    : bk.lastError ? `Last try failed: ${bk.lastError}`
+    : bk.lastBackupAt ? `✓ Backed up ${ago(bk.lastBackupAt)} to ${bk.owner}/${bk.repo}` : `Connected to ${bk.owner}/${bk.repo}`;
+  el.innerHTML = `${bk.needsChoice ? `<div class="bk-choice"><p><b>There’s already a backup on GitHub</b> (${bk.needsChoice.count} entries, saved ${esc(ago(bk.needsChoice.savedAt))}). This phone has ${rows.length}. Which one do you want to keep?</p>
+      <div class="bk-btns"><button type="button" class="primary" id="bk-restore">Use the GitHub backup on this phone</button>
+      <button type="button" id="bk-overwrite">Keep this phone’s entries (replace the backup)</button></div></div>` : ''}
+    <p class="bk-state ${bk.lastError ? 'bad' : ''}">${esc(state)}</p>
+    <p class="muted bk-small">Backs up a few seconds after every change, and once a day when the app opens. GitHub keeps every older copy too.</p>
+    <div class="bk-btns">
+      ${bk.needsChoice ? '' : '<button type="button" class="primary" id="bk-now">Back up now</button><button type="button" id="bk-restore">Restore from GitHub</button>'}
+      <button type="button" id="bk-disconnect">Turn off backup on this phone</button>
+    </div>`;
+}
+
+function openBackup() { bkSay(''); renderBackupSheet(); bkSheet.hidden = false; $('#add-btn').hidden = true; }
+function closeBackup() { bkSheet.hidden = true; $('#add-btn').hidden = false; }
+
+async function backupNow() {
+  if (!BK.isConnected(bk) || !store.persistent || bk.needsChoice) return;
+  if (bkBusy) { bkAgain = true; return; }
+  bkBusy = true; renderBackupChip(); if (!bkSheet.hidden) renderBackupSheet();
+  try {
+    bk.lastBackupAt = await BK.pushBackup(bk, await store.exportLedger());
+    bk.lastError = null;
+  } catch (e) {
+    console.error(e);
+    bk.lastError = e.message || 'Backup failed. It will try again later.';
+  }
+  bkBusy = false; bkSave(); renderBackupChip(); if (!bkSheet.hidden) renderBackupSheet();
+  if (bkAgain) { bkAgain = false; backupNow(); }
+}
+function scheduleBackup() { clearTimeout(bkTimer); bkTimer = setTimeout(() => { bkTimer = null; backupNow(); }, 3000); }
+// Leaving the app (home button / switching apps): don't wait, back up now.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && bkTimer) { clearTimeout(bkTimer); bkTimer = null; backupNow(); }
+});
+
+async function replaceWith(backup, source) {
+  const n = backup.rows.length;
+  if (!confirm(`Replace the ${rows.length} entries on this phone with the ${n} entries from ${source}?`)) return false;
+  await store.restoreLedger(backup);
+  await refresh();
+  bkSay(`Done: ${n} entries restored.`);
+  return true;
+}
+
+async function connect() {
+  const owner = $('#bk-owner').value.trim(), repo = $('#bk-repo').value.trim(), token = $('#bk-token').value.trim();
+  if (!owner || !repo || !token) { bkSay('Fill in all three boxes first.', true); return; }
+  const trial = { owner, repo, token };
+  bkSay('Checking with GitHub…');
+  try {
+    const remote = await BK.fetchRemote(trial);
+    bk = { ...trial, lastBackupAt: null, lastError: null,
+           needsChoice: remote ? { count: remote.backup.rows.length, savedAt: remote.backup.savedAt } : null };
+    bkSave();
+    bkSay(remote ? 'Connected. Pick which entries to keep.' : 'Connected.');
+    renderBackupSheet(); renderBackupChip();
+    if (!remote) await backupNow();
+  } catch (e) {
+    bkSay(e.message || 'Couldn’t connect.', true);
+  }
+}
+
+$('#bk-open').addEventListener('click', openBackup);
+$('#bk-close').addEventListener('click', closeBackup);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bkSheet.hidden) closeBackup(); });
+bkSheet.addEventListener('click', async (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  try {
+    if (t.id === 'bk-connect') await connect();
+    if (t.id === 'bk-now') { bkSay(''); await backupNow(); }
+    if (t.id === 'bk-overwrite') {
+      if (!confirm(`Replace the GitHub backup (${bk.needsChoice.count} entries) with this phone’s ${rows.length} entries? GitHub still keeps the older copy in its history.`)) return;
+      bk.needsChoice = null; bkSave(); await backupNow(); }
+    if (t.id === 'bk-disconnect') {
+      if (!confirm('Turn off backup on this phone? Your backups stay safe on GitHub.')) return;
+      bk = { owner: bk.owner, repo: bk.repo }; bkSave(); renderBackupSheet(); renderBackupChip(); bkSay('Backup turned off on this phone.');
+    }
+    if (t.id === 'bk-restore') {
+      bkSay('Fetching your backup…');
+      const remote = await BK.fetchRemote(bk);
+      if (!remote) { bkSay('There’s no backup on GitHub yet.', true); return; }
+      if (await replaceWith(remote.backup, `the GitHub backup (${ago(remote.backup.savedAt)})`)) {
+        bk.needsChoice = null; bk.lastBackupAt = remote.backup.savedAt; bk.lastError = null; bkSave();
+      } else bkSay('');
+      renderBackupSheet(); renderBackupChip();
+    }
+    if (t.id === 'bk-download') {
+      const data = BK.toBackup(await store.exportLedger());
+      const name = `finance-tracker-backup-${todayStr()}.json`;
+      const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] }); // iPhone: choose "Save to Files"
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return; // closed the share sheet
+    console.error(err);
+    bkSay(err.message || 'Something went wrong.', true);
+  }
+});
+$('#bk-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const backup = BK.fromBackup(JSON.parse(await f.text()));
+    if (await replaceWith(backup, `the file “${f.name}”`)) scheduleBackup();
+  } catch (err) {
+    bkSay(err instanceof SyntaxError ? 'That file isn’t a Finance Tracker backup.' : err.message, true);
+  }
+});
+// Keep "Backed up 5 min ago" fresh.
+setInterval(renderBackupChip, 60000);
+
 render();
-seedOnce().then(refresh);
+renderBackupChip();
+refresh().then(() => {
+  // Daily backup when the app opens.
+  if (BK.isConnected(bk) && (!bk.lastBackupAt || Date.now() - new Date(bk.lastBackupAt).getTime() > BK.AUTO_EVERY_MS)) backupNow();
+});
 
 // Offline support when installed as an app (GitHub Pages). Skipped where not allowed, e.g. previews.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

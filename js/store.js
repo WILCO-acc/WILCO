@@ -258,6 +258,32 @@ export function createStore(backend, { now = () => Date.now() } = {}) {
       return true;
     },
 
+    // The whole ledger, for backups.
+    async exportLedger() {
+      const s = read();
+      return { nextId: s.nextId, rows: s.rows };
+    },
+
+    // Restore from a backup: REPLACES every entry on this device with the backup's.
+    // All-or-nothing: if any row is bad, nothing changes.
+    async restoreLedger({ rows, nextId }) {
+      if (!Array.isArray(rows)) throw new Error('Restore needs a list of entries');
+      const seen = new Set();
+      const problems = [];
+      const clean = rows.map((r, n) => {
+        const row = {};
+        for (const f of FIELDS) row[f] = r[f] === undefined ? null : r[f];
+        const errs = validateStoredRow(row);
+        if (seen.has(row.id)) errs.push('id used twice');
+        seen.add(row.id);
+        if (errs.length) problems.push(`row ${n + 1} (id ${r.id}): ${errs.join(', ')}`);
+        return row;
+      });
+      if (problems.length) throw new Error('Restore refused, nothing changed:\n' + problems.join('\n'));
+      write({ nextId: Math.max(Number.isInteger(nextId) ? nextId : 1, ...clean.map((r) => r.id + 1), 1), rows: clean });
+      return clean.length;
+    },
+
     // For moving existing entries in: every row and field kept exactly, ids included.
     // All-or-nothing: if any row is bad or clashes with an existing id, nothing is saved.
     async importRows(rows) {
